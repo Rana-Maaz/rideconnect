@@ -38,11 +38,29 @@ interface Location {
   lng: number;
 }
 
+// UPDATED: Prices in PKR
 const packageSizes = [
-  { id: 'small', name: 'Small', icon: Box, description: 'Documents, keys, small items', maxWeight: '5 kg', price: 8 },
-  { id: 'medium', name: 'Medium', icon: Briefcase, description: 'Boxes, bags, medium items', maxWeight: '15 kg', price: 15 },
-  { id: 'large', name: 'Large', icon: Truck, description: 'Large boxes, multiple items', maxWeight: '30 kg', price: 25 }
+  { id: 'small', name: 'Small', icon: Box, description: 'Documents, keys, small items', maxWeight: '5 kg', price: 300 },
+  { id: 'medium', name: 'Medium', icon: Briefcase, description: 'Boxes, bags, medium items', maxWeight: '15 kg', price: 600 },
+  { id: 'large', name: 'Large', icon: Truck, description: 'Large boxes, multiple items', maxWeight: '30 kg', price: 1200 }
 ];
+
+// UPDATED: Distance Calculation Helper (Haversine Formula)
+function getDistanceFromLatLonInKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const R = 6371; // Radius of the earth in km
+  const dLat = deg2rad(lat2 - lat1);
+  const dLon = deg2rad(lon2 - lon1);
+  const a = 
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2); 
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)); 
+  const d = R * c; // Distance in km
+  return parseFloat(d.toFixed(1)); // Return rounded distance
+}
+
+function deg2rad(deg: number) {
+  return deg * (Math.PI / 180);
+}
 
 function MapUpdater({ center }: { center: [number, number] }) {
   const map = useMap();
@@ -78,6 +96,10 @@ export function DeliveryScreen(props: any) {
   const [isBooking, setIsBooking] = useState(false);
   const [userName, setUserName] = useState('User');
 
+  // NEW: State for calculated distance and final fare
+  const [distance, setDistance] = useState(0);
+  const [finalFare, setFinalFare] = useState(0);
+
   const selectedSize = packageSizes.find(s => s.id === packageSize)!;
 
   // 1. INITIALIZATION
@@ -97,6 +119,24 @@ export function DeliveryScreen(props: any) {
     const timer = setTimeout(() => setMapReady(true), 500);
     return () => clearTimeout(timer);
   }, [currentLocation]);
+
+  // NEW: Calculate Distance and Price whenever locations or size changes
+  useEffect(() => {
+    if (pickup && destination) {
+      const dist = getDistanceFromLatLonInKm(pickup.lat, pickup.lng, destination.lat, destination.lng);
+      setDistance(dist);
+
+      // Pricing Logic:
+      // Base Fare: Rs. 200
+      // Per KM: Rs. 50
+      // Package Size Fee: variable
+      const baseFare = 200;
+      const ratePerKm = 50;
+      const total = baseFare + (dist * ratePerKm) + selectedSize.price;
+      
+      setFinalFare(Math.round(total));
+    }
+  }, [pickup, destination, packageSize]);
 
   const toggleTheme = () => {
     const newTheme = !isDark;
@@ -167,8 +207,6 @@ export function DeliveryScreen(props: any) {
     setIsBooking(true);
     
     try {
-      const totalPrice = selectedSize.price + 5; 
-
       const deliveryData = {
         type: 'delivery',
         passengerId: auth.currentUser.uid,
@@ -190,7 +228,9 @@ export function DeliveryScreen(props: any) {
           recipientPhone: recipientPhone || ''
         },
         status: 'pending',
-        fare: totalPrice,
+        fare: finalFare, // UPDATED: Uses calculated fare
+        distance: distance, // UPDATED: Saves distance
+        currency: 'PKR',
         createdAt: serverTimestamp()
       };
 
@@ -295,7 +335,7 @@ export function DeliveryScreen(props: any) {
                       <size.icon className="w-7 h-7" />
                     </div>
                     <div className="flex-1 text-left">
-                      <div className="flex items-center justify-between"><h3 className="font-semibold text-lg">{size.name}</h3><span className="text-xl font-bold text-green-500">${size.price}</span></div>
+                      <div className="flex items-center justify-between"><h3 className="font-semibold text-lg">{size.name}</h3><span className="text-xl font-bold text-green-500">Rs. {size.price}</span></div>
                       <p className="text-sm text-muted-foreground">{size.description}</p>
                     </div>
                   </button>
@@ -338,10 +378,11 @@ export function DeliveryScreen(props: any) {
                   <div className="flex items-start gap-3"><div className="w-2.5 h-2.5 rounded-full bg-red-500 mt-1.5" /><div><p className="text-xs text-muted-foreground uppercase font-bold">Delivery</p><p className="font-medium text-sm">{destination?.address}</p></div></div>
                 </div>
                 <div className="bg-secondary/30 rounded-2xl p-4 border border-border space-y-3">
+                  <div className="flex justify-between"><span className="text-muted-foreground">Distance</span><span className="font-medium">{distance} km</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Package</span><span className="font-medium">{selectedSize.name}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Recipient</span><span className="font-medium">{recipientName}</span></div>
                   <div className="h-px bg-border" />
-                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span className="text-green-500">${selectedSize.price + 5}</span></div>
+                  <div className="flex justify-between text-lg font-bold"><span>Total</span><span className="text-green-500">Rs. {finalFare}</span></div>
                 </div>
                 
                 <div className="flex items-center justify-between p-4 bg-secondary rounded-xl border border-border">
@@ -349,7 +390,7 @@ export function DeliveryScreen(props: any) {
                     <CreditCard className="w-5 h-5 text-muted-foreground" />
                     <span className="text-foreground font-medium">Payment</span>
                   </div>
-                  <span className="text-green-500 font-medium text-sm">•••• 4242</span>
+                  <span className="text-green-500 font-medium text-sm">Cash on Delivery</span>
                 </div>
               </motion.div>
             )}
@@ -364,7 +405,7 @@ export function DeliveryScreen(props: any) {
             else if (step === 'recipient') setStep('confirm');
             else handleCreateDelivery();
           }} disabled={isBooking || (step === 'details' && (!pickup || !destination))} className="w-full h-14 bg-green-500 hover:bg-green-600 text-black font-bold rounded-xl">
-            {isBooking ? <Loader2 className="w-5 h-5 animate-spin" /> : step === 'confirm' ? `Confirm Delivery - $${selectedSize.price + 5}` : 'Continue'}
+            {isBooking ? <Loader2 className="w-5 h-5 animate-spin" /> : step === 'confirm' ? `Confirm Delivery - Rs. ${finalFare}` : 'Continue'}
           </Button>
         </div>
 
