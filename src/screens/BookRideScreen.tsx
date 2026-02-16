@@ -60,6 +60,17 @@ function MapUpdater({ center }: { center: [number, number] }) {
   return null;
 }
 
+// --- Utils ---
+// Helper to format currency cleanly for Pakistan
+const formatPKR = (amount: number) => {
+  return new Intl.NumberFormat('en-PK', {
+    style: 'currency',
+    currency: 'PKR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(amount);
+};
+
 // --- Types ---
 interface VehicleType {
   id: string;
@@ -81,12 +92,48 @@ interface Location {
   type: 'home' | 'work' | 'favorite' | 'recent' | 'searched';
 }
 
-// CONVERTED TO PKR VALUES
+// --- VEHICLE DATA (Adjusted for Realistic PKR Pricing) ---
 const vehicleTypes: VehicleType[] = [
-  { id: 'economy', name: 'Economy', icon: '🚗', baseFare: 250, perKmRate: 60, eta: 3, capacity: 4, description: 'Affordable everyday rides' },
-  { id: 'comfort', name: 'Comfort', icon: '🚙', baseFare: 350, perKmRate: 85, eta: 5, capacity: 4, description: 'Newer cars with extra legroom' },
-  { id: 'premium', name: 'Premium', icon: '🏎️', baseFare: 600, perKmRate: 150, eta: 8, capacity: 4, description: 'Luxury vehicles with top drivers' },
-  { id: 'xl', name: 'XL', icon: '🚐', baseFare: 500, perKmRate: 120, eta: 6, capacity: 6, description: 'Spacious rides for groups' }
+  { 
+    id: 'economy', 
+    name: 'Economy', 
+    icon: '🚗', 
+    baseFare: 150, // Lower base for economy
+    perKmRate: 45, 
+    eta: 3, 
+    capacity: 4, 
+    description: 'Affordable everyday rides (Mehran/Alto)' 
+  },
+  { 
+    id: 'comfort', 
+    name: 'Comfort', 
+    icon: '🚙', 
+    baseFare: 250, 
+    perKmRate: 65, 
+    eta: 5, 
+    capacity: 4, 
+    description: 'Newer cars with AC (Civic/Corolla)' 
+  },
+  { 
+    id: 'premium', 
+    name: 'Premium', 
+    icon: '🏎️', 
+    baseFare: 500, 
+    perKmRate: 120, 
+    eta: 8, 
+    capacity: 4, 
+    description: 'Luxury vehicles with top drivers' 
+  },
+  { 
+    id: 'xl', 
+    name: 'XL', 
+    icon: '🚐', 
+    baseFare: 400, 
+    perKmRate: 90, 
+    eta: 6, 
+    capacity: 6, 
+    description: 'Spacious rides for groups' 
+  }
 ];
 
 export function BookRideScreen(props: any) {
@@ -107,20 +154,18 @@ export function BookRideScreen(props: any) {
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleType>(vehicleTypes[0]);
   const [suggestedFare, setSuggestedFare] = useState(0);
   const [negotiatedFare, setNegotiatedFare] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('card');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash'); // Default to cash for PK
   const [isBooking, setIsBooking] = useState(false);
   const [recentLocations, setRecentLocations] = useState<Location[]>([]);
   const [availableDrivers, setAvailableDrivers] = useState<any[]>([]);
 
   // 1. INITIALIZE
   useEffect(() => {
-    // Theme
     if (document.documentElement.classList.contains('dark')) {
       setIsDark(true);
     } else {
       setIsDark(false);
     }
-    // Map Delay
     const timer = setTimeout(() => setMapReady(true), 500);
     return () => clearTimeout(timer);
   }, []);
@@ -207,15 +252,24 @@ export function BookRideScreen(props: any) {
   useEffect(() => {
     if (pickup && destination) {
       const distance = calculateDistance(pickup.lat, pickup.lng, destination.lat, destination.lng);
-      const fare = selectedVehicle.baseFare + (distance * selectedVehicle.perKmRate);
-      setSuggestedFare(Math.round(fare)); // Removed decimals for PKR
-      setNegotiatedFare(Math.round(fare));
+      // Fare Formula: Base + (Distance * Rate)
+      const rawFare = selectedVehicle.baseFare + (distance * selectedVehicle.perKmRate);
+      
+      // Round to nearest 10 for clean PKR numbers
+      const roundedFare = Math.round(rawFare / 10) * 10;
+      
+      setSuggestedFare(roundedFare);
+      setNegotiatedFare(roundedFare);
     }
   }, [selectedVehicle, pickup, destination]);
 
   // --- MINIMUM FARE CALCULATOR ---
-  // Users cannot bid lower than 80% of the suggested fare, or the base fare (whichever is higher)
-  const minAllowedFare = Math.max(selectedVehicle.baseFare, Math.floor(suggestedFare * 0.8));
+  // Prevent users from offering ludicrously low amounts
+  // Minimum is either the Base Fare OR 80% of the suggested distance fare
+  const minAllowedFare = Math.max(
+    selectedVehicle.baseFare, 
+    Math.floor((suggestedFare * 0.8) / 10) * 10 // Round down to nearest 10
+  );
 
   // --- HELPERS ---
   const handleDragEnd = async (e: any, type: 'pickup' | 'destination') => {
@@ -272,7 +326,7 @@ export function BookRideScreen(props: any) {
   const getTimeText = () => {
     if (!pickup || !destination) return "0 min";
     const dist = calculateDistance(pickup.lat, pickup.lng, destination.lat, destination.lng);
-    return `~${Math.round(dist * 3)} min`;
+    return `~${Math.round(dist * 3)} min`; // Rough traffic estimation
   };
 
   const handleBack = () => {
@@ -311,8 +365,9 @@ export function BookRideScreen(props: any) {
         },
         
         // Ride Meta
-        status: 'pending', // This ensures it shows up in "DriverRideRequests"
+        status: 'pending',
         fare: Number(negotiatedFare || suggestedFare),
+        currency: 'PKR',
         distance: Number(distance.toFixed(2)),
         duration: Math.round(distance * 3), 
         vehicleType: String(selectedVehicle.id),
@@ -320,19 +375,17 @@ export function BookRideScreen(props: any) {
         
         // Timestamps & Security
         createdAt: serverTimestamp(),
-        participants: [auth.currentUser.uid], // Only passenger initially
+        participants: [auth.currentUser.uid],
         type: 'ride'
       };
 
       const docRef = await addDoc(collection(db, 'rides'), rideData);
       
-      // Update local state to transition smoothly
       // @ts-ignore
       setCurrentRide({ id: docRef.id, ...rideData });
       
-      toast.success('Request sent! Waiting for drivers...');
+      toast.success(`Request sent for ${formatPKR(negotiatedFare)}!`);
       
-      // Redirect to 'home' instead of 'active-ride'
       setTimeout(() => setCurrentScreen('home'), 1000); 
 
     } catch (error: any) {
@@ -348,20 +401,18 @@ export function BookRideScreen(props: any) {
     : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
 
   return (
-    // 1. OUTER CONTAINER: Centered Backdrop
+    // 1. OUTER CONTAINER
     <motion.div 
       {...props} 
       className="fixed inset-0 w-full h-full bg-background/80 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-hidden"
     >
       
-      {/* 2. INNER CARD: Centered, Glow Effect, Fixed Height */}
+      {/* 2. INNER CARD */}
       <div className="
         w-full max-w-[500px] h-[85vh] md:h-auto md:max-h-[90vh] 
         bg-card text-card-foreground 
         rounded-3xl flex flex-col relative overflow-hidden 
         transition-all duration-300
-        
-        /* GLOW EFFECT */
         border-2 border-green-500/50 
         shadow-[0_0_40px_-5px_rgba(34,197,94,0.3)]
       ">
@@ -381,7 +432,6 @@ export function BookRideScreen(props: any) {
               </h2>
             </div>
             
-            {/* Theme Toggle */}
             <button 
                 onClick={toggleTheme}
                 className="w-10 h-10 rounded-full bg-secondary flex items-center justify-center hover:bg-secondary/80 transition-colors border border-border"
@@ -390,7 +440,6 @@ export function BookRideScreen(props: any) {
             </button>
           </div>
 
-          {/* Location Inputs (Step 1 Only) */}
           {step === 'location' && (
             <div className="space-y-3">
               {/* Pickup */}
@@ -474,7 +523,6 @@ export function BookRideScreen(props: any) {
                 <Crosshair className="w-6 h-6 text-green-500" />
               </button>
 
-              {/* Distance Banner */}
               {!selectingFor && pickup && destination && (
                 <div className="absolute bottom-6 left-4 z-[400] bg-card/90 p-3 rounded-xl border border-border flex items-center gap-4 shadow-xl backdrop-blur-md">
                   <div className="flex items-center gap-1.5">
@@ -492,58 +540,69 @@ export function BookRideScreen(props: any) {
           ) : step === 'vehicle' ? (
             /* --- VEHICLE LIST --- */
             <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-card hide-scrollbar">
-              {vehicleTypes.map((v) => (
-                <button
-                  key={v.id}
-                  onClick={() => setSelectedVehicle(v)}
-                  className={`w-full p-4 rounded-2xl border-2 flex items-center gap-4 transition-all ${
-                    selectedVehicle.id === v.id ? 'border-green-500 bg-green-500/10' : 'border-border bg-secondary hover:border-green-500/50'
-                  }`}
-                >
-                  <span className="text-4xl">{v.icon}</span>
-                  <div className="flex-1 text-left">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-foreground">{v.name}</h3>
-                      <span className="flex items-center gap-1 text-[10px] bg-card px-1.5 py-0.5 rounded text-muted-foreground border border-border">
-                        <Users className="w-3 h-3" /> {v.capacity}
-                      </span>
+              {vehicleTypes.map((v) => {
+                 const estimatedCost = v.baseFare + (calculateDistance(pickup!.lat, pickup!.lng, destination!.lat, destination!.lng) * v.perKmRate);
+                 return (
+                  <button
+                    key={v.id}
+                    onClick={() => setSelectedVehicle(v)}
+                    className={`w-full p-4 rounded-2xl border-2 flex items-center gap-4 transition-all ${
+                      selectedVehicle.id === v.id ? 'border-green-500 bg-green-500/10' : 'border-border bg-secondary hover:border-green-500/50'
+                    }`}
+                  >
+                    <span className="text-4xl">{v.icon}</span>
+                    <div className="flex-1 text-left">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-foreground">{v.name}</h3>
+                        <span className="flex items-center gap-1 text-[10px] bg-card px-1.5 py-0.5 rounded text-muted-foreground border border-border">
+                          <Users className="w-3 h-3" /> {v.capacity}
+                        </span>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{v.description}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <Clock className="w-3 h-3 text-green-500" />
+                        <span className="text-xs text-green-500">{v.eta} min</span>
+                      </div>
                     </div>
-                    <p className="text-sm text-muted-foreground">{v.description}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Clock className="w-3 h-3 text-green-500" />
-                      <span className="text-xs text-green-500">{v.eta} min</span>
+                    <div className="text-right">
+                      {/* Formatted PKR Price */}
+                      <p className="font-bold text-lg text-foreground">
+                        {formatPKR(estimatedCost)}
+                      </p>
                     </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-bold text-lg text-foreground">PKR {(v.baseFare + (calculateDistance(pickup!.lat, pickup!.lng, destination!.lat, destination!.lng) * v.perKmRate)).toFixed(0)}</p>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                 );
+              })}
             </div>
           ) : (
             /* --- FARE NEGOTIATION --- */
             <div className="flex-1 p-6 flex flex-col items-center justify-center bg-card">
-              <p className="text-muted-foreground mb-2">Suggested: PKR {suggestedFare}</p>
+              <p className="text-muted-foreground mb-2">Suggested: {formatPKR(suggestedFare)}</p>
               <div className="flex items-center gap-6 mb-8">
                 <button 
-                  onClick={() => setNegotiatedFare(p => Math.max(minAllowedFare, p - 20))} 
+                  // Bidding Step: 50 PKR
+                  onClick={() => setNegotiatedFare(p => Math.max(minAllowedFare, p - 50))} 
                   disabled={negotiatedFare <= minAllowedFare}
                   className="w-12 h-12 rounded-full bg-secondary flex items-center justify-center text-foreground border border-border hover:bg-border disabled:opacity-50"
                 >
                   <Minus className="w-6 h-6" />
                 </button>
                 
-                <span className="text-5xl font-bold text-green-500">PKR {negotiatedFare.toFixed(0)}</span>
+                {/* Formatted Large Display */}
+                <span className="text-4xl font-bold text-green-500">
+                    {formatPKR(negotiatedFare)}
+                </span>
                 
                 <button 
-                  onClick={() => setNegotiatedFare(p => p + 20)} 
+                  // Bidding Step: 50 PKR
+                  onClick={() => setNegotiatedFare(p => p + 50)} 
                   className="w-12 h-12 rounded-full bg-secondary flex items-center justify-center text-foreground border border-border hover:bg-border"
                 >
                   <Plus className="w-6 h-6" />
                 </button>
               </div>
               <p className="text-center text-sm text-muted-foreground max-w-xs">
-                Drivers are more likely to accept higher offers. Minimum for {selectedVehicle.name} is PKR {minAllowedFare}.
+                Drivers are more likely to accept higher offers. Minimum for {selectedVehicle.name} is {formatPKR(minAllowedFare)}.
               </p>
             </div>
           )}
@@ -590,7 +649,7 @@ export function BookRideScreen(props: any) {
               </div>
 
               <Button onClick={handleBookRide} disabled={isBooking} className="w-full h-14 bg-green-500 hover:bg-green-600 text-black font-semibold rounded-xl">
-                {isBooking ? <Loader2 className="w-5 h-5 animate-spin" /> : `Find Driver at PKR ${negotiatedFare}`}
+                {isBooking ? <Loader2 className="w-5 h-5 animate-spin" /> : `Find Driver at ${formatPKR(negotiatedFare)}`}
               </Button>
             </div>
           )}
