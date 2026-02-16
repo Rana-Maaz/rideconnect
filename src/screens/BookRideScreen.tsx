@@ -663,6 +663,7 @@ export function BookRideScreen(props: any) {
                         <button onClick={() => setSelectingFor(null)} className="text-green-500 font-bold mt-2 hover:underline">
                           Pin on Map
                         </button>
+                        
                       </div>
                     )}
                   </div>
