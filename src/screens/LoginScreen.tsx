@@ -8,11 +8,11 @@ import { Input } from '@/components/ui/input';
 import { useAppStore } from '@/store/appStore';
 import { toast } from 'sonner';
 import { firebaseAuth, db, auth } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore'; // updateDoc added here
 import { signOut } from 'firebase/auth';
 
 export function LoginScreen(props: any) {
-  // We grab setUserRole so we can fix the role automatically if the user picked the wrong one
+  // We extract setUserRole to update the global state if we switch roles automatically
   const { userRole, setUserRole, setCurrentScreen, login } = useAppStore();
   
   const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
@@ -40,6 +40,7 @@ export function LoginScreen(props: any) {
     }
   };
 
+  // The role the user selected on the previous screen (e.g., 'driver')
   const targetRole = userRole || 'rider'; 
   const targetRoleLabel = targetRole === 'rider' ? 'Passenger' : 'Driver';
 
@@ -65,13 +66,20 @@ export function LoginScreen(props: any) {
         }
 
         const dbData = userDoc.data();
-        const actualRole = dbData.role || 'rider'; 
+        let actualRole = dbData.role || 'rider'; 
 
-        // 3. AUTO-CORRECT ROLE LOGIC
-        // If the user clicked "Passenger" but their account is "Driver", we fix it automatically.
-        if (actualRole !== targetRole) {
-           setUserRole(actualRole);
-           toast.success(`Logged in as ${actualRole === 'driver' ? 'Driver' : 'Passenger'}`);
+        // 3. AUTO-CORRECT ROLE LOGIC (The Fix)
+        // If the database says "rider" but you clicked "Driver Login", we UPDATE the database.
+        if (targetRole && actualRole !== targetRole) {
+           await updateDoc(userDocRef, { role: targetRole });
+           
+           // Update our local variable so the rest of the function uses the new role
+           actualRole = targetRole; 
+           
+           // Sync the global store
+           setUserRole(targetRole); 
+           
+           toast.success(`Profile switched to ${targetRole === 'driver' ? 'Driver' : 'Passenger'}`);
         } else {
            toast.success(`Welcome back, ${dbData.name || 'User'}!`);
         }
@@ -82,19 +90,19 @@ export function LoginScreen(props: any) {
           name: dbData.name || user.displayName || 'User',
           email: dbData.email || user.email || '',
           phone: dbData.phone || '',
-          role: actualRole, 
+          role: actualRole, // This is now guaranteed to match what we want
           rating: dbData.rating || 5.0,
           totalRides: dbData.totalRides || 0,
           createdAt: dbData.createdAt ? new Date(dbData.createdAt.seconds * 1000) : new Date()
         };
 
         // 5. UPDATE STATE AND NAVIGATE
+        // We call login first to update the user object in the store
         // @ts-ignore
         await login(finalUserData); 
         
-        // Use setTimeout to ensure state updates propagate before navigation
+        // Use a small timeout to ensure state updates propagate before we route
         setTimeout(() => {
-            // Redirect based on the ACTUAL role in the database, not what was selected
             if (actualRole === 'driver') {
                 setCurrentScreen('driver-dashboard');
             } else {
